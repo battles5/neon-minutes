@@ -27,7 +27,10 @@ import unicodedata
 from pathlib import Path
 
 HALL_FULL = re.compile(
-    r"^\W*(grazie( a tutti| mille| a voi)?|thank you|sottotitoli.*|musica)\W*$", re.I)
+    r"^\W*(grazie( a tutti| mille| a voi)?|thanks?( you)?( all| everyone| very much| so much)?|sottotitoli.*|musica"
+    r"|merci( beaucoup| à tous)?|sous-titr.*|musique|(vielen )?dank(e)?( schön| sehr| euch)?|untertitel.*|musik)\W*$",
+    re.I)
+THANKS = re.compile(r"grazie|thank|merci|dank", re.I)
 MARK = "dalla diretta"
 GAP_MIN = 0.5      # frazione minima della frase della diretta non coperta dal verbale
 JOIN_GAP = 4.0     # frasi della stessa sorgente più vicine di così diventano un paragrafo
@@ -83,7 +86,7 @@ def merge_paragraphs(live, paragraphs, me_name=None):
     for p in paragraphs:
         if HALL_FULL.match(p.get("text", "")):
             confirmed = any(_ov(p["start"] - 1, p["end"] + 1, ln["t"], ln["t"] + ln["dur"]) > 0
-                            and "grazie" in ln["text"].lower() for ln in lines)
+                            and THANKS.search(ln["text"]) for ln in lines)
             if not confirmed:
                 removed.append(p)
                 continue

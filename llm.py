@@ -111,14 +111,59 @@ SCHEMA = {
     "required": ["sintesi", "presenti", "punti", "decisioni", "azioni"],
 }
 
-SYSTEM = """Sei un segretario di riunione preciso. Ricevi la trascrizione automatica di una riunione di lavoro in italiano (può contenere errori di riconoscimento: correggili quando il senso è chiaro, non inventare).
+# Lingua del verbale: il nome va nel prompt, le etichette nel markdown.
+LANG_NAMES = {"it": "italiano", "en": "inglese", "fr": "francese", "de": "tedesco", "es": "spagnolo",
+              "pt": "portoghese"}
+LABELS = {
+    "it": ("Data", "Presenti", "Punti discussi", "Decisioni", "Azioni", "entro",
+           "Verbale scritto da un modello locale a partire dalla trascrizione automatica (Sonorus): da rileggere."),
+    "en": ("Date", "Attendees", "Discussion", "Decisions", "Action items", "by",
+           "Minutes written by a local model from the automatic transcript (Sonorus): please review."),
+    "fr": ("Date", "Participants", "Points abordés", "Décisions", "Actions", "d'ici le",
+           "Compte rendu rédigé par un modèle local à partir de la transcription automatique (Sonorus) : à relire."),
+    "de": ("Datum", "Anwesend", "Besprochene Punkte", "Beschlüsse", "Aufgaben", "bis",
+           "Protokoll von einem lokalen Modell aus dem automatischen Transkript erstellt (Sonorus): bitte prüfen."),
+    "es": ("Fecha", "Asistentes", "Puntos tratados", "Decisiones", "Acciones", "antes del",
+           "Acta redactada por un modelo local a partir de la transcripción automática (Sonorus): revisar."),
+    "pt": ("Data", "Presentes", "Pontos discutidos", "Decisões", "Ações", "até",
+           "Ata escrita por um modelo local a partir da transcrição automática (Sonorus): rever."),
+}
+
+
+_STOP = {
+    "it": "il la che di non per una sono questo anche come però quindi perché",
+    "en": "the and that is you this with for are have what not but so",
+    "fr": "le les et est que pas une des pour avec qui dans mais donc",
+    "de": "der die das und ist nicht ich wir mit auch auf eine aber oder",
+    "es": "el los que y es una por con para pero como esto muy pues",
+    "pt": "o os que e é uma não com para mas isso então também você",
+}
+_STOP = {k: set(v.split()) for k, v in _STOP.items()}
+
+
+def guess_language(text):
+    """Con «Rileva lingua»: la lingua con più parole comuni nel testo (basta per scegliere quella del verbale)."""
+    words = re.findall(r"[^\W\d_]+", text.lower())[:3000]
+    score = {k: sum(w in v for w in words) for k, v in _STOP.items()}
+    best = max(score, key=score.get)
+    return best if score[best] >= 5 else None
+
+
+def lang_rule(language):
+    """Frase per il prompt: in che lingua rispondere."""
+    name = LANG_NAMES.get(language or "")
+    return f"in {name}" if name else "nella stessa lingua della trascrizione"
+
+
+SYSTEM = """Sei un segretario di riunione preciso. Ricevi la trascrizione automatica di una riunione di lavoro (può contenere errori di riconoscimento: correggili quando il senso è chiaro, non inventare).
 Scrivi il verbale in JSON con questi campi:
 - sintesi: 2-3 frasi su di cosa si è parlato e con quale esito;
 - presenti: le persone che parlano o vengono nominate come presenti (usa i nomi; se un parlante è solo "Speaker N" non includerlo);
 - punti: gli argomenti discussi, nell'ordine, ognuno con un titolo breve e 2-5 dettagli concreti (numeri, scelte, motivazioni);
 - decisioni: solo cose effettivamente decise o concordate;
 - azioni: chi deve fare cosa. "chi" è il nome della persona o del gruppo, "cosa" è un'azione concreta che inizia con un verbo, "entro" è una data AAAA-MM-GG solo se detta o ricavabile in modo certo, altrimenti stringa vuota.
-Frasi brevi e concrete, niente commenti sul tono. Non riportare frasi di cortesia."""
+Frasi brevi e concrete, niente commenti sul tono. Non riportare frasi di cortesia.
+Scrivi tutti i testi del JSON {lingua} (i nomi delle chiavi restano quelli indicati)."""
 
 
 def transcript_text(paragraphs, max_words=None):
@@ -135,18 +180,21 @@ def transcript_text(paragraphs, max_words=None):
 
 
 def minutes(paragraphs, title="", when=None, project=None, glossary=None, model="qwen3.5:9b", url=DEFAULT_URL,
-            stop_ev=None, on_progress=None):
-    """Ritorna (dati, markdown)."""
+            stop_ev=None, on_progress=None, language="it"):
+    """Ritorna (dati, markdown). language: codice della lingua del verbale ("auto" = quella della riunione)."""
     text = transcript_text(paragraphs, max_words=14000)
     ctx = [f"Titolo: {title}" if title else "", f"Data: {when}" if when else "",
            f"Progetto: {project}" if project else "",
            ("Termini e nomi corretti: " + ", ".join(glossary[:80])) if glossary else ""]
     user = "\n".join(c for c in ctx if c) + "\n\nTRASCRIZIONE:\n" + text
-    raw = chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], model, url,
+    if language not in LANG_NAMES:
+        language = guess_language(text) or language
+    system = SYSTEM.replace("{lingua}", lang_rule(language))
+    raw = chat([{"role": "system", "content": system}, {"role": "user", "content": user}], model, url,
                options={"temperature": 0.2, "num_ctx": _ctx_for(user)}, fmt=SCHEMA, stop_ev=stop_ev,
                on_token=on_progress, keep_alive=0)
     data = _parse(raw)
-    return data, render(data, title=title, when=when)
+    return data, render(data, title=title, when=when, language=language)
 
 
 def _parse(raw):
@@ -159,39 +207,42 @@ def _parse(raw):
         raise
 
 
-def render(d, title="", when=None):
-    """Markdown nel modello «Verbale di riunione» di Passaporta."""
-    out = [f"**Data:** {when or date.today().strftime('%d/%m/%Y')}",
-           f"**Presenti:** {', '.join(d.get('presenti') or []) or '—'}", ""]
+def render(d, title="", when=None, language="it"):
+    """Markdown nel modello «Verbale di riunione» di Passaporta, con le etichette nella lingua del verbale."""
+    L_date, L_pres, L_points, L_dec, L_act, L_by, L_note = LABELS.get(language, LABELS["it"])
+    out = [f"**{L_date}:** {when or date.today().strftime('%d/%m/%Y')}",
+           f"**{L_pres}:** {', '.join(d.get('presenti') or []) or '—'}", ""]
     if d.get("sintesi"):
         out += [f"> {d['sintesi']}", ""]
-    out += ["## Punti discussi"]
+    out += [f"## {L_points}"]
     for pt in d.get("punti") or []:
         out.append(f"### {pt.get('titolo', '').strip()}")
         out += [f"- {x}" for x in pt.get("dettagli") or []]
         out.append("")
-    out += ["## Decisioni"] + ([f"- {x}" for x in d.get("decisioni") or []] or ["- —"]) + [""]
-    out += ["## Azioni"]
+    out += [f"## {L_dec}"] + ([f"- {x}" for x in d.get("decisioni") or []] or ["- —"]) + [""]
+    out += [f"## {L_act}"]
     for a in d.get("azioni") or []:
         entro = a.get("entro") or ""
-        out.append(f"- [ ] **{a.get('chi', '?')}** — {a.get('cosa', '')}" + (f" — entro {entro}" if entro else ""))
+        out.append(f"- [ ] **{a.get('chi', '?')}** — {a.get('cosa', '')}" + (f" — {L_by} {entro}" if entro else ""))
     if not d.get("azioni"):
         out.append("- —")
-    out += ["", "<p class=\"hatnote\">Verbale scritto da un modello locale a partire dalla trascrizione automatica "
-            "(Sonorus): da rileggere.</p>"]
+    out += ["", f"<p class=\"hatnote\">{L_note}</p>"]
     return "\n".join(out) + "\n"
 
 
 # ------------------------------------------------------------------ riassunto in diretta
 LIVE_SYSTEM = """Aggiorni il riassunto di una riunione in corso, per chi si è distratto o è appena entrato.
 Ricevi il riassunto finora e le frasi nuove (trascrizione automatica, con errori).
-Rispondi solo con il riassunto aggiornato: al massimo 6 punti elenco, ognuno di al massimo 20 parole, in italiano, i più recenti in fondo.
+Rispondi solo con il riassunto aggiornato: al massimo 6 punti elenco, ognuno di al massimo 20 parole, {lingua}, i più recenti in fondo.
 Sintetizza con parole tue (argomenti, numeri, decisioni, chi fa cosa): non copiare le frasi e non scrivere chi le ha dette. Niente introduzioni."""
 
 
-def live_summary(prev, new_text, model="qwen2.5:3b", url=DEFAULT_URL, stop_ev=None):
+def live_summary(prev, new_text, model="qwen2.5:3b", url=DEFAULT_URL, stop_ev=None, language="it"):
+    if language not in LANG_NAMES:
+        language = guess_language((prev or "") + "\n" + new_text) or language
+    system = LIVE_SYSTEM.replace("{lingua}", lang_rule(language))
     user = f"RIASSUNTO FINORA:\n{prev or '(vuoto)'}\n\nFRASI NUOVE:\n{new_text}"
-    out = chat([{"role": "system", "content": LIVE_SYSTEM}, {"role": "user", "content": user}], model, url,
+    out = chat([{"role": "system", "content": system}, {"role": "user", "content": user}], model, url,
                options={"temperature": 0.2, "num_ctx": 4096, "num_gpu": 0, "num_predict": 300}, stop_ev=stop_ev)
     return out.strip()
 
@@ -199,8 +250,9 @@ def live_summary(prev, new_text, model="qwen2.5:3b", url=DEFAULT_URL, stop_ev=No
 class LiveSummarizer(threading.Thread):
     """Ogni `every` secondi, se ci sono abbastanza frasi nuove, aggiorna il riassunto."""
 
-    def __init__(self, get_lines, on_summary, model, url=DEFAULT_URL, every=300, min_words=120):
+    def __init__(self, get_lines, on_summary, model, url=DEFAULT_URL, every=300, min_words=120, language="it"):
         super().__init__(daemon=True)
+        self.language = language
         self.get_lines, self.on_summary = get_lines, on_summary
         self.model, self.url, self.every, self.min_words = model, url, every, min_words
         self.stop_ev = threading.Event()
@@ -217,7 +269,7 @@ class LiveSummarizer(threading.Thread):
         if not new or (len(text.split()) < self.min_words and not force):
             return
         try:
-            self.summary = live_summary(self.summary, text, self.model, self.url, self.stop_ev)
+            self.summary = live_summary(self.summary, text, self.model, self.url, self.stop_ev, self.language)
             self.done_upto = len(lines)
             self.error = None
             self.on_summary(self.summary, new[-1]["t"])

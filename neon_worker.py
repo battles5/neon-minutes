@@ -21,6 +21,16 @@ os.chdir(NEON)
 import meeting_transcriber.paths  # noqa: E402,F401
 
 
+def _german_prompt():
+    """Neon non ha le intestazioni del prompt in tedesco: senza, glossario e nomi
+    entrano nel prompt di Whisper senza «Teilnehmer:»/«Begriffe:»."""
+    try:
+        from meeting_transcriber import asr
+        asr.PROMPT_WORDS.setdefault("de", ("Teilnehmer", "Begriffe"))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _local_models_first():
     """faster-whisper ricontrolla sempre online i modelli; il download via xet a
     volte resta appeso per sempre (GPU ferma, nessun errore). Si usano i file già
@@ -90,6 +100,7 @@ def main():
     # con 4 GB large-v3 + il contesto di PyTorch sfora nella RAM condivisa e la
     # trascrizione diventa lentissima: sulle GPU piccole si usa large-v3-turbo
     model = args.get("model") or ("large-v3-turbo" if _small_gpu() else None)
+    _german_prompt()
     opts = Options(model=model, language=args.get("language", "it"), glossary=args.get("glossary", []),
                    use_video=args.get("use_video", True))
     token = setup_environment()

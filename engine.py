@@ -78,6 +78,12 @@ HALLUCINATIONS = [
     r"^\W*\.+\W*$", r"^\W*musica\W*$", r"^\W*\[.*\]\W*$",
     # frase intera inventata sul rumore del microfono chiuso
     r"^\W*grazie (a tutti|mille|a voi)\W*$",
+    # inglese, francese, tedesco
+    r"please subscribe", r"like and subscribe", r"subtitles by", r"^\W*thanks?( you)?( (all|very much|so much|everyone))?\W*$",
+    r"sous-titr(es|age) (réalisés|par|st)", r"merci d'avoir regardé", r"abonnez-vous", r"^\W*merci( beaucoup| à tous)?\W*$",
+    r"^\W*musique\W*$",
+    r"untertitel(ung)? (im auftrag|des zdf|von)", r"(vielen )?dank (fürs|für's|für das) zuschauen",
+    r"abonniert? (den|meinen) kanal", r"^\W*(vielen )?dank(e)?( schön| sehr| euch| ihnen)?\W*$", r"^\W*musik\W*$",
 ]
 _HALL_RE = re.compile("|".join(HALLUCINATIONS), re.I)
 

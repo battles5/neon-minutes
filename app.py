@@ -50,7 +50,7 @@ DEFAULTS = {"language": "it", "me_name": "Io", "others_name": "Altri", "pause": 
             "save_audio": True, "echo_guard": True, "glossary": "", "out_dir": "",
             "output_name": None, "mic_name": None, "on_top": False, "auto_refine": True,
             # verbale e riassunti con l'AI locale (Ollama)
-            "auto_minutes": True, "minutes_model": "qwen3.5:9b", "live_summary": True, "live_model": "qwen2.5:3b",
+            "minutes_language": "", "auto_minutes": True, "minutes_model": "qwen3.5:9b", "live_summary": True, "live_model": "qwen2.5:3b",
             "ollama_url": llm.DEFAULT_URL,
             # Passaporta: progetti, glossario per progetto, invio del verbale
             "passaporta_url": passaporta.DEFAULT_URL, "project_id": "", "project_glossaries": {},
@@ -356,7 +356,9 @@ class Api:
             data, md = llm.minutes(doc.get("paragraphs", []), title=job.get("title", ""), when=when,
                                    project=job.get("project_name"), glossary=self._glossary(job.get("project_id")),
                                    model=model, url=url, stop_ev=self.minutes_stop,
-                                   on_progress=lambda n: job.__setitem__("minutes_tokens", n))
+                                   on_progress=lambda n: job.__setitem__("minutes_tokens", n),
+                                   language=self.cfg.get("minutes_language") or job.get("language")
+                                   or self.cfg["language"])
             save_json(Path(job["dir"]) / "verbale_ai.json", data)
             Path(job["dir"], "verbale_ai.md").write_text(md, encoding="utf-8")
             job["minutes_state"] = "done"
@@ -562,7 +564,8 @@ class Api:
             def lines():
                 with sess.lock:
                     return sorted(sess.lines, key=lambda e: e["t"])
-            self.summarizer = llm.LiveSummarizer(lines, self._on_summary, self.cfg["live_model"], self.cfg["ollama_url"])
+            self.summarizer = llm.LiveSummarizer(lines, self._on_summary, self.cfg["live_model"], self.cfg["ollama_url"],
+                                               language=self.cfg.get("minutes_language") or self.cfg["language"])
             self.summarizer.start()
         self._status(f"In ascolto ({tr.device})")
         self.last_dir = str(sess.out_dir)
