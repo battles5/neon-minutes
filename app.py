@@ -824,12 +824,28 @@ class Api:
         return True
 
 
+def bridge(api):
+    """L'oggetto dato a pywebview come js_api. pywebview, al caricamento della pagina, esplora
+    ricorsivamente ogni attributo pubblico per trovare i metodi: su Api attraversava il modello
+    Whisper, Teams, la finestra… (~60 s, finestra «Non risponde»). Qui ci sono solo i metodi."""
+    import functools
+    import inspect
+
+    ns = {}
+    for name, fn in inspect.getmembers(Api, inspect.isfunction):
+        if not name.startswith("_"):
+            ns[name] = functools.wraps(fn)(lambda self, *a, _n=name, **k: getattr(self._api, _n)(*a, **k))
+    obj = type("SonorusBridge", (), ns)()
+    obj._api = api
+    return obj
+
+
 def main():
     import web
     api = Api()
     # --nascosto: avviato da Passaporta, si usa dalla sua pagina; la finestra si apre con «Apri in finestra»
     hidden = "--nascosto" in sys.argv
-    win = webview.create_window("Sonorus", str(HERE / "static" / "index.html"), js_api=api,
+    win = webview.create_window("Sonorus", str(HERE / "static" / "index.html"), js_api=bridge(api),
                                 width=1060, height=780, min_size=(600, 480), on_top=api.cfg.get("on_top", False),
                                 background_color="#0f0d16", hidden=hidden)
     api.window = win
