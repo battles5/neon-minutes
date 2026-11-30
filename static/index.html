@@ -117,6 +117,19 @@ button.primary{background:var(--gold);color:#1c1606;border:none;font-weight:600}
 #sumbox h3{margin:0 0 4px;font-family:Georgia,serif;font-weight:normal;color:var(--gold);font-size:16px}
 #sumbox .when{font-size:12px;color:var(--muted);margin-bottom:10px}
 #sumtext{white-space:pre-wrap;font-size:14px}
+#prevbox{display:none;margin:0 0 16px;padding:0 0 14px;border-bottom:1px solid var(--line);font-size:13.5px}
+#prevbox.show{display:block}
+#prevbox h3{margin:0 0 2px}
+#prevbox .from{font-size:12px;color:var(--muted);cursor:pointer;margin:0 0 8px}
+#prevbox .from:hover{color:var(--gold)}
+#prevbox h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600}
+#prevbox ul{margin:0;padding-left:18px}
+#prevbox li{margin:0 0 3px}
+.pact{display:flex;gap:7px;align-items:flex-start;margin:0 0 5px}
+.pact input{margin-top:3px}
+.pact b{font-weight:600}
+.pact .late{color:var(--red);font-size:12px}
+.pact.done span{text-decoration:line-through;color:var(--muted)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:6;align-items:center;justify-content:center}
 .modal.open{display:flex}
 .modal .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;width:min(900px,94vw);max-height:92vh;overflow-y:auto;padding:18px 20px}
@@ -129,6 +142,33 @@ table.res td.n{text-align:right;font-variant-numeric:tabular-nums}
 .act input[type=text],.act input[type=date]{padding:4px 7px;font-size:13.5px}
 .md{white-space:pre-wrap;font-size:14px}
 .teamsst{font-size:12.5px;color:var(--muted)}
+/* cerca e azioni */
+#q{flex:1;min-width:220px}
+.answer{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:12px 16px;margin:0 0 18px}
+.answer .txt{white-space:pre-wrap;font-size:14.5px}
+.answer .meta{font-size:12px;color:var(--muted);margin-top:8px}
+.cite{color:var(--gold);cursor:pointer;font-weight:600;font-size:12.5px;vertical-align:1px}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.srcs button{font-size:12px;padding:2px 9px}
+.group{margin:0 0 18px}
+.group h3{margin:0 0 6px;font-family:Georgia,serif;font-weight:normal;font-size:16px;display:flex;gap:10px;align-items:baseline}
+.group h3 small{font-family:inherit;color:var(--muted);font-size:12px}
+.hit{display:grid;grid-template-columns:64px 150px 1fr;gap:10px;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:14px}
+.hit:hover{background:var(--panel2)}
+.hit .who{font-size:13px;color:var(--oth);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+mark{background:color-mix(in srgb,var(--gold) 35%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.line.hl{background:color-mix(in srgb,var(--gold) 16%,transparent);border-radius:6px;transition:background 2s}
+.asec{margin:0 0 16px}
+.asec h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:600}
+.asec.late h3{color:var(--red)} .asec.today h3{color:var(--gold)}
+.arow{display:grid;grid-template-columns:24px 140px 1fr 92px;gap:10px;align-items:start;padding:7px 8px;border-bottom:1px solid var(--line);font-size:14px}
+.arow input{margin-top:4px}
+.arow .who{font-weight:600;font-size:13px}
+.arow .from{display:block;font-size:12px;color:var(--muted);cursor:pointer}
+.arow .from:hover{color:var(--gold)}
+.arow .due{font-size:12.5px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.arow.done .what{text-decoration:line-through;color:var(--muted)}
+.late .due{color:var(--red)}
 @media (max-width:760px){ .arch{grid-template-columns:1fr} .list{max-height:38vh;border-right:none;border-bottom:1px solid var(--line)} .meters{display:none} }
 </style>
 </head>
@@ -138,6 +178,8 @@ table.res td.n{text-align:right;font-variant-numeric:tabular-nums}
   <nav class="tabs">
     <button class="tab on" data-v="live">Diretta</button>
     <button class="tab" data-v="arch">Archivio<span class="badge" id="qbadge" hidden></span></button>
+    <button class="tab" data-v="search">Cerca</button>
+    <button class="tab" data-v="acts">Azioni<span class="badge" id="abadge" hidden title="Scadute o in scadenza oggi"></span></button>
   </nav>
   <span class="status" id="status">Avvio…</span>
   <div class="spacer"></div>
@@ -171,7 +213,7 @@ table.res td.n{text-align:right;font-variant-numeric:tabular-nums}
       Quando ti metti in muto su Teams premi anche <b>Ctrl+Alt+M</b> (o attiva «Segui il muto di Teams»): Sonorus smette di sentirti.
     </div>
   </main>
-  <aside id="sumbox"><h3>Finora</h3><div class="when" id="sumwhen">Il riassunto arriva dopo qualche minuto di riunione.</div>
+  <aside id="sumbox"><div id="prevbox"></div><h3>Finora</h3><div class="when" id="sumwhen">Il riassunto arriva dopo qualche minuto di riunione.</div>
     <div id="sumtext"></div><p><button id="sumnow">Aggiorna ora</button></p></aside>
   </div>
   <div class="bar-foot">
@@ -203,6 +245,30 @@ table.res td.n{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </section>
 
+<!-- CERCA -->
+<section class="view" id="v-search">
+  <div class="controls">
+    <input id="q" placeholder="Cerca una parola o una persona, oppure fai una domanda sulle riunioni…" autocomplete="off">
+    <button id="qSearch">Cerca</button>
+    <label class="hint" title="Usa il modello grande: risposte più precise e con le fonti, ma qualche minuto di attesa"><input type="checkbox" id="qAcc"> accurata (lenta)</label>
+    <button class="primary" id="qAsk" title="L'AI locale legge i tratti più pertinenti di tutte le riunioni e risponde con le fonti">Chiedi all'AI</button>
+  </div>
+  <div class="scroll" id="qOut">
+    <div class="empty"><b>Cerca</b> trova parole e persone in tutte le trascrizioni e nei verbali (Invio).<br>
+      <b>Chiedi all'AI</b> risponde a domande come «cosa avevamo deciso con IDSIA sul dataset?»,<br>con i rimandi al punto esatto delle riunioni.</div>
+  </div>
+</section>
+
+<!-- AZIONI -->
+<section class="view" id="v-acts">
+  <div class="controls">
+    <select id="aWho"><option value="">Tutte le persone</option></select>
+    <select id="aShow"><option value="open">Da fare</option><option value="all">Tutte</option><option value="done">Fatte</option></select>
+    <span class="hint" id="aNote"></span>
+  </div>
+  <div class="scroll" id="aOut"></div>
+</section>
+
 <div id="drawer"><div class="box">
   <h2>Impostazioni</h2>
   <div class="f"><label>Audio degli altri (cosa esce dal PC)</label><select id="outDev"></select><span class="hint" id="outHint"></span></div>
@@ -226,6 +292,8 @@ table.res td.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="f"><label>Modello per il verbale</label><select id="minutesModel"></select></div>
   <label class="chk"><input type="checkbox" id="liveSummary"><span>Riassunto «Finora» durante la riunione<small>Ogni 5 minuti, sulla CPU, per non rallentare la trascrizione.</small></span></label>
   <div class="f"><label>Modello per il riassunto in diretta</label><select id="liveModel"></select></div>
+  <label class="chk"><input type="checkbox" id="reminders"><span>Promemoria delle azioni<small>Notifica il giorno prima e il giorno della scadenza, e il lunedì un riepilogo delle azioni aperte.</small></span></label>
+  <label class="chk"><input type="checkbox" id="remMine"><span>Solo le mie azioni<small>Quelle assegnate al tuo nome (sopra) o a tutto il gruppo.</small></span></label>
   <h2 style="font-size:17px;margin-top:20px">Teams</h2>
   <label class="chk"><input type="checkbox" id="followTeams"><span>Segui il muto di Teams<small>Quando ti metti in muto su Teams, Sonorus mette in pausa il microfono. Una volta sola: in Teams, Impostazioni → Privacy → Gestisci API → Abilita API; poi, in riunione, consenti a «Sonorus».</small></span></label>
   <p class="teamsst" id="teamsSt"></p>
@@ -283,8 +351,11 @@ function eta(j){
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => showView(b.dataset.v));
 function showView(v){
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  $('v-live').classList.toggle('on', v === 'live'); $('v-arch').classList.toggle('on', v === 'arch');
+  ['live','arch','search','acts'].forEach(x => $('v-' + x).classList.toggle('on', v === x));
   if (v === 'arch') refreshJobs(true);
+  if (v === 'live') warm();
+  if (v === 'search') setTimeout(() => $('q').focus(), 0);
+  if (v === 'acts') refreshActions();
 }
 
 /* ---------------- diretta */
@@ -332,7 +403,7 @@ async function tick(){
     const r = await api.poll(since);
     r.events.forEach(handle); since += r.events.length;
     $('status').textContent = r.status; $('status').classList.toggle('ok', r.ready && /^(Pronto|In ascolto)/.test(r.status));
-    $('go').disabled = !running && !r.ready && !r.job && !r.queued;
+    $('go').disabled = !running && !r.ready && !r.job && !r.queued && !r.parked;
     if (r.levels){ meter('mMe', r.levels.me ?? -90); meter('mOth', r.levels.others ?? -90); }
     else { meter('mMe', -90); meter('mOth', -90); }
     $('lag').textContent = r.lag > 1 ? `in coda: ${r.lag} frasi` : '';
@@ -376,7 +447,8 @@ function readSettings(){
     out_dir: $('outDir').value.trim(), language: $('lang').value,
     auto_minutes: $('autoMinutes').checked, minutes_model: $('minutesModel').value || cfg.minutes_model,
     live_summary: $('liveSummary').checked, live_model: $('liveModel').value || cfg.live_model,
-    follow_teams: $('followTeams').checked, project_id: $('proj').value };
+    follow_teams: $('followTeams').checked, project_id: $('proj').value,
+    reminders: $('reminders').checked, reminders_mine: $('remMine').checked };
 }
 function applyLabels(){ $('lblMe').textContent = $('meName').value || 'Io'; $('lblOth').textContent = $('othName').value || 'Altri'; }
 
@@ -393,7 +465,7 @@ async function start(){
   out.innerHTML = ''; since = 0; Object.keys(partials).forEach(k => delete partials[k]);
   running = true; t0 = Date.now(); lastDir = r.dir;
   $('sumtext').textContent = ''; $('sumwhen').textContent = 'Il riassunto arriva dopo qualche minuto di riunione.';
-  $('sumbox').classList.toggle('show', $('liveSummary').checked); $('proj').disabled = true;
+  $('sumbox').classList.toggle('show', $('liveSummary').checked || $('prevbox').classList.contains('show')); $('proj').disabled = true;
   $('go').classList.add('rec'); $('go').innerHTML = '<span class="dot"></span>Ferma e salva';
   $('title').disabled = true; $('lang').disabled = true;
 }
@@ -460,16 +532,22 @@ async function showDetail(id){
     html += `<div class="speakers">` + r.speakers.map(s => `<label class="spk"><span class="sw" style="background:${colorFor(cmap, s.name)}"></span>
       <input data-c="${esc(s.id)}" value="${esc(s.name)}"><small>${hms(s.speech_s)}${SOURCE[s.source]?' · '+SOURCE[s.source]:''}</small></label>`).join('') +
       `<button data-a="rename">Salva nomi</button></div>`;
-    html += `<div class="scroll">` + (r.verbale || []).map(p => `<div class="line${/\(dalla diretta\)$/.test(p.speaker)?' fromlive':''}"><span class="ts">${hms(p.start)}</span>
+    html += `<div class="scroll">` + (r.verbale || []).map(p => `<div data-t="${p.start}" class="line${/\(dalla diretta\)$/.test(p.speaker)?' fromlive':''}"><span class="ts">${hms(p.start)}</span>
       <span class="who" style="color:${colorFor(cmap, p.speaker)}">${esc(p.speaker)}</span><span class="ts"></span><span class="txt">${esc(p.text)}</span></div>`).join('') + `</div>`;
   } else if (r.live){
-    html += `<div class="scroll">` + (r.live.lines.length ? r.live.lines.map(l => `<div class="line ${l.src}"><span class="ts">${l.ts}</span>
+    html += `<div class="scroll">` + (r.live.lines.length ? r.live.lines.map(l => `<div data-t="${l.t}" class="line ${l.src}"><span class="ts">${l.ts}</span>
       <span class="who">${esc(l.name)}</span><span class="ts"></span><span class="txt">${esc(l.text)}</span></div>`).join('') : '<p class="hint">Nessuna frase trascritta.</p>') + `</div>`;
   } else {
     html += `<div class="scroll">` + (j.status === 'error' ? '' : `<p class="hint">Il verbale comparirà qui quando la rifinitura è finita.</p>`) +
       (j.log && j.log.length ? `<pre class="hint" style="white-space:pre-wrap">${esc(j.log.slice(-12).join('\n'))}</pre>` : '') + `</div>`;
   }
   det.innerHTML = html;
+  if (pendingT != null){
+    const lines = [...det.querySelectorAll('.line[data-t]')];
+    const hit = lines.filter(l => parseFloat(l.dataset.t) <= pendingT + 0.5).pop() || lines[0];
+    if (hit){ hit.classList.add('hl'); hit.scrollIntoView({block: 'center'}); setTimeout(() => hit.classList.remove('hl'), 2500); }
+    pendingT = null;
+  }
   det.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { viewMode = b.dataset.m; showDetail(id); });
   det.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
     const a = b.dataset.a;
@@ -490,6 +568,141 @@ async function showDetail(id){
     refreshJobs(true);
   });
 }
+/* ---------------- dalla volta scorsa */
+let prevTimer = null;
+async function loadPrevious(){
+  if (!api || running) return;
+  const pid = $('proj').value, title = $('title').value.trim();
+  const box = $('prevbox');
+  const pj = projects.find(p => p.id === pid);
+  const x = (pid || title) ? await api.previous_context(pid, title, pj ? pj.name : '') : null;
+  if (!x){ box.classList.remove('show'); box.innerHTML = ''; $('sumbox').classList.toggle('show', running && $('liveSummary').checked); return; }
+  let h = `<h3>Dalla volta scorsa</h3>`;
+  if (x.last) h += `<div class="from" data-id="${x.last.id}">«${esc(x.last.title)}» del ${x.last.day}${x.count > 1 ? ` · ${x.count} riunioni collegate` : ''}</div>` +
+    (x.last.sintesi ? `<div>${esc(x.last.sintesi)}</div>` : '') +
+    (x.last.decisioni.length ? `<h4>Deciso</h4><ul>${x.last.decisioni.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : '');
+  if (x.actions.length) h += `<h4>Ancora da fare · ${x.actions.length + x.more}</h4>` + x.actions.map(a => `<label class="pact">
+      <input type="checkbox" data-k="${a.key}" title="Fatta"><span><b>${esc(a.chi)}</b> — ${esc(a.cosa)}${a.entro ? ` <span class="${a.when === 'scaduta' ? 'late' : 'hint'}">entro ${new Date(a.entro + 'T12:00').toLocaleDateString('it-IT', {day:'2-digit', month:'short'})}</span>` : ''}</span></label>`).join('') +
+    (x.more ? `<p class="hint">… e altre ${x.more} in Azioni</p>` : '');
+  box.innerHTML = h; box.classList.add('show'); $('sumbox').classList.add('show');
+  box.querySelector('.from')?.addEventListener('click', e => openAt(e.target.dataset.id, null, 'ai'));
+  box.querySelectorAll('input[data-k]').forEach(c => c.onchange = async () => {
+    await api.set_action_done(c.dataset.k, c.checked); c.parentElement.classList.toggle('done', c.checked); refreshActions(); });
+}
+let lastWarm = 0;
+function warm(){ if (api && Date.now() - lastWarm > 60000){ lastWarm = Date.now(); api.warm(); } }
+window.addEventListener('focus', warm);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) warm(); });
+$('title').addEventListener('focus', warm);
+$('title').addEventListener('input', () => { clearTimeout(prevTimer); prevTimer = setTimeout(loadPrevious, 400); });
+
+/* ---------------- cerca e chiedi */
+let pendingT = null, qTimer = null, lastQ = '';
+function openAt(id, t, src){
+  selJob = id; viewMode = src === 'ai' ? 'ai' : src === 'live' ? 'live' : 'verbale';
+  pendingT = t == null ? null : t; showView('arch');
+}
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function highlight(text, words){
+  // evidenzia ignorando accenti: si lavora sul testo «piegato», che ha la stessa lunghezza carattere per carattere
+  const f = fold(text); if (f.length !== text.length || !words.length) return esc(text);
+  const re = new RegExp(words.map(reEsc).join('|'), 'g'); let out = '', i = 0, m;
+  while ((m = re.exec(f))){ if (!m[0]) break; out += esc(text.slice(i, m.index)) + '<mark>' + esc(text.slice(m.index, m.index + m[0].length)) + '</mark>'; i = m.index + m[0].length; }
+  return out + esc(text.slice(i));
+}
+const dayOf = ts => new Date((ts||0)*1000).toLocaleDateString('it-IT', {day:'2-digit', month:'short', year:'numeric'});
+let answerHtml = '';
+async function doSearch(){
+  const q = $('q').value.trim(); lastQ = q;
+  if (!q){ $('qOut').innerHTML = answerHtml; return; }
+  const res = await api.search(q); if (q !== lastQ) return;
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const SRC = {verbale: '', live: 'diretta', ai: 'verbale AI'};
+  let h = answerHtml;
+  if (!res.length) h += `<p class="hint">Nessuna riunione contiene «${esc(q)}».</p>`;
+  for (const g of res){
+    h += `<div class="group"><h3>${esc(g.title)} <small>${dayOf(g.added)} · ${g.count} ${g.count === 1 ? 'risultato' : 'risultati'}</small></h3>` +
+      g.hits.map(x => `<div class="hit" data-id="${g.id}" data-t="${x.t ?? ''}" data-src="${x.src}"><span class="ts">${x.t != null ? hms(x.t) : esc(SRC[x.src])}</span>
+        <span class="who">${esc(x.speaker)}</span><span>${highlight(x.text, words)}</span></div>`).join('') +
+      (g.count > g.hits.length ? `<p class="hint">… e altri ${g.count - g.hits.length}</p>` : '') + `</div>`;
+  }
+  $('qOut').innerHTML = h; bindHits();
+}
+function bindHits(){
+  $('qOut').querySelectorAll('.hit').forEach(el => el.onclick = () => openAt(el.dataset.id, el.dataset.t === '' ? null : parseFloat(el.dataset.t), el.dataset.src));
+  $('qOut').querySelectorAll('[data-src-n]').forEach(el => el.onclick = () => openAt(el.dataset.id, el.dataset.t === '' ? null : parseFloat(el.dataset.t), el.dataset.t === '' ? 'ai' : 'verbale'));
+}
+function renderAnswer(x){
+  const src = {}; (x.sources || []).forEach(s => src[s.n] = s);
+  const text = (x.text || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+  const body = esc(text).replace(/\[(\d+)\]/g, (m, n) => src[n] ? `<span class="cite" data-src-n="${n}" data-id="${src[n].id}" data-t="${src[n].t ?? ''}" title="${esc(src[n].title)} · ${src[n].day}">[${n}]</span>` : m);
+  let used = (x.sources || []).filter(s => new RegExp('\\[' + s.n + '\\]').test(text));
+  const guessed = !used.length && x.state === 'done';
+  if (guessed) used = (x.sources || []).slice(0, 3);  // il modello piccolo a volte non cita: si mostrano i tratti più pertinenti
+  const wait = x.state === 'running' && !text ? `<span class="hint">Leggo le riunioni e preparo la risposta…${x.cpu ? ' (sulla CPU: la GPU è occupata, ci vuole di più)' : $('qAcc').checked ? ' (modello accurato: qualche minuto)' : ''}</span>` : '';
+  answerHtml = `<div class="answer"><div class="txt">${wait}${body}</div>` +
+    (used.length ? `<div class="srcs">${guessed ? '<span class="hint">Probabilmente da:</span>' : ''}` + used.map(s => `<button data-src-n="${s.n}" data-id="${s.id}" data-t="${s.t ?? ''}">[${s.n}] ${esc(s.title)} · ${s.day}${s.t != null ? ' · ' + hms(s.t) : ' · verbale AI'}</button>`).join('') + `</div>` : '') +
+    (x.state === 'done' ? `<div class="meta">Risposta di ${esc(x.model)}${x.cpu ? ' sulla CPU (la GPU era occupata)' : ''} a partire dalle trascrizioni automatiche: controlla le fonti.</div>` : '') + `</div>`;
+  const keep = $('qOut').querySelector('.answer');
+  if (keep){ keep.outerHTML = answerHtml; } else { $('qOut').insertAdjacentHTML('afterbegin', answerHtml); }
+  bindHits();
+}
+async function doAsk(){
+  const q = $('q').value.trim();
+  if (!q) return toast('Scrivi una domanda');
+  const x = await api.ask(q, $('qAcc').checked);
+  if (!x.ok) return toast(x.error);
+  $('qAsk').disabled = true; $('qAsk').textContent = 'Ci penso…';
+  $('qOut').innerHTML = ''; renderAnswer({state: 'running', cpu: x.cpu});
+  const w = setInterval(async () => {
+    const s = await api.ask_poll(); if (!s) return;
+    if (s.state === 'error'){ clearInterval(w); answerHtml = `<div class="answer"><div class="txt err">${esc(s.error)}</div></div>`; $('qOut').innerHTML = answerHtml; }
+    else renderAnswer(s);
+    if (s.state !== 'running'){ clearInterval(w); $('qAsk').disabled = false; $('qAsk').textContent = "Chiedi all'AI"; }
+  }, 700);
+}
+$('q').oninput = () => { clearTimeout(qTimer); answerHtml = ''; if ($('q').value.trim().length >= 2 || !$('q').value.trim()) qTimer = setTimeout(doSearch, 250); };
+$('q').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); (e.ctrlKey ? doAsk : doSearch)(); } };
+$('qSearch').onclick = doSearch;
+$('qAsk').onclick = doAsk;
+
+/* ---------------- azioni */
+let acts = [];
+const WHEN = {scaduta: ['Scadute', 'late'], oggi: ['Oggi', 'today'], settimana: ['Entro una settimana', ''], poi: ['Più avanti', ''], 'senza data': ['Senza data', '']};
+async function refreshActions(){
+  if (!api) return;
+  const r = await api.actions_list(); acts = r.actions;
+  $('abadge').hidden = !r.open; $('abadge').textContent = r.open;
+  const who = [...new Set(acts.map(a => a.chi))].sort((a, b) => a.localeCompare(b));
+  const cur = $('aWho').value;
+  $('aWho').innerHTML = '<option value="">Tutte le persone</option>' + who.map(w => `<option>${esc(w)}</option>`).join('');
+  $('aWho').value = who.includes(cur) ? cur : '';
+  renderActions();
+}
+function renderActions(){
+  const who = $('aWho').value, show = $('aShow').value;
+  const list = acts.filter(a => (!who || a.chi === who) && (show === 'all' || (show === 'done') === a.done));
+  const open = acts.filter(a => !a.done).length;
+  $('aNote').textContent = acts.length ? `${open} da fare su ${acts.length}, dai verbali scritti dall'AI` : '';
+  if (!list.length){ $('aOut').innerHTML = `<div class="empty">${acts.length ? 'Niente qui.' : "Le azioni arrivano dai <b>verbali dell'AI</b>: quando ne scrivi uno, le trovi qui con le scadenze."}</div>`; return; }
+  const groups = {};
+  list.forEach(a => (groups[a.done ? 'fatte' : a.when] ||= []).push(a));
+  let h = '';
+  for (const k of [...Object.keys(WHEN), 'fatte']){
+    if (!groups[k]) continue;
+    const [label, cls] = WHEN[k] || ['Fatte', ''];
+    h += `<div class="asec ${cls}"><h3>${label} · ${groups[k].length}</h3>` + groups[k].map(a => `<div class="arow${a.done ? ' done' : ''}">
+      <input type="checkbox" data-k="${a.key}" ${a.done ? 'checked' : ''} title="Fatta"><span class="who">${esc(a.chi)}</span>
+      <span><span class="what">${esc(a.cosa)}</span><span class="from" data-id="${a.id}">dalla riunione «${esc(a.title)}» del ${a.day}</span></span>
+      <span class="due">${a.entro ? new Date(a.entro + 'T12:00').toLocaleDateString('it-IT', {day:'2-digit', month:'short'}) : '—'}</span></div>`).join('') + `</div>`;
+  }
+  $('aOut').innerHTML = h;
+  $('aOut').querySelectorAll('input[data-k]').forEach(c => c.onchange = async () => { await api.set_action_done(c.dataset.k, c.checked); refreshActions(); });
+  $('aOut').querySelectorAll('.from').forEach(el => el.onclick = () => openAt(el.dataset.id, null, 'ai'));
+}
+$('aWho').onchange = renderActions; $('aShow').onchange = renderActions;
+
 $('addFiles').onclick = async () => {
   const ids = await api.add_files($('lang').value);
   if (ids.length){ selJob = ids[0]; viewMode = null; toast(ids.length === 1 ? 'Aggiunta alla coda' : `${ids.length} registrazioni in coda`); refreshJobs(true); }
@@ -504,7 +717,7 @@ async function loadProjects(){
   const opts = '<option value="">— nessun progetto —</option>' + projects.map(p => `<option value="${p.id}">${esc(projLabel(p))}</option>`).join('');
   $('proj').innerHTML = opts; $('proj').value = projects.some(p => p.id === cfg.project_id) ? cfg.project_id : '';
   $('proj').title = r.ok ? 'Progetto (da Passaporta): porta il suo glossario e dove mandare il verbale' : r.error;
-  loadProjGloss();
+  loadProjGloss(); loadPrevious();
 }
 async function loadProjGloss(){
   const pid = $('proj').value;
@@ -514,7 +727,7 @@ async function loadProjGloss(){
   $('projGloss').value = g.custom || '';
   $('projAuto').textContent = g.auto.length ? `Già presi da Passaporta: ${g.auto.join(', ')}` : '';
 }
-$('proj').onchange = () => { api.save_settings({project_id: $('proj').value}); loadProjGloss(); };
+$('proj').onchange = () => { api.save_settings({project_id: $('proj').value}); loadProjGloss(); loadPrevious(); };
 $('projGloss').onchange = () => { if ($('proj').value) api.save_project_glossary($('proj').value, $('projGloss').value); };
 $('sumnow').onclick = async () => toast(await api.summary_now() ? 'Aggiorno il riassunto…' : 'Riassunto non attivo');
 
@@ -603,11 +816,14 @@ window.addEventListener('pywebviewready', async () => {
   $('autoRefine').checked = cfg.auto_refine;
   $('outDir').value = cfg.out_dir; $('outDir').placeholder = r.default_out;
   $('autoMinutes').checked = cfg.auto_minutes; $('liveSummary').checked = cfg.live_summary; $('followTeams').checked = cfg.follow_teams;
+  $('reminders').checked = cfg.reminders; $('remMine').checked = cfg.reminders_mine;
   aiModels = await api.ollama_models();
   const mopts = (sel, cur) => { const l = aiModels.length ? aiModels : [cur]; $(sel).innerHTML = l.map(m => `<option>${esc(m)}</option>`).join(''); $(sel).value = cur; };
   mopts('minutesModel', cfg.minutes_model); mopts('liveModel', cfg.live_model);
   if (!aiModels.length){ $('autoMinutes').parentElement.title = 'Ollama non raggiungibile'; }
   loadProjects();
+  refreshActions();
+  setInterval(refreshActions, 10*60*1000);
   applyLabels();
   tick();
 });

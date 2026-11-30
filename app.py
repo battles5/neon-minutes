@@ -18,6 +18,7 @@ import webview
 import engine
 import evalkit
 import llm
+import memoria
 import merge
 import passaporta
 import teams
@@ -25,6 +26,7 @@ import teams
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 CFG_PATH = engine.APPDATA / "config.json"
 JOBS_PATH = engine.APPDATA / "archivio.json"
+ACTIONS_PATH = engine.APPDATA / "azioni.json"  # azioni fatte e promemoria già mandati
 NEON_PY = engine.neon_python()
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -55,7 +57,13 @@ DEFAULTS = {"language": "it", "me_name": "Io", "others_name": "Altri", "pause": 
             # Passaporta: progetti, glossario per progetto, invio del verbale
             "passaporta_url": passaporta.DEFAULT_URL, "project_id": "", "project_glossaries": {},
             # muto di Teams
-            "follow_teams": False, "teams_token": ""}
+            "follow_teams": False, "teams_token": "",
+            # promemoria delle azioni dei verbali (notifiche di sistema)
+            "reminders": True, "reminders_mine": False,
+            # domande sulle riunioni: modello veloce (sta nella GPU accanto a Whisper) o accurato (minutes_model)
+            "ask_model": "qwen2.5:3b",
+            # minuti senza usare l'app dopo cui il modello della diretta lascia GPU e memoria (0 = mai)
+            "idle_unload_min": 20}
 
 
 def load_json(path, default):
@@ -78,7 +86,7 @@ def overlap(a0, a1, b0, b1):
 
 
 class Api:
-    def __init__(self):
+    def __init__(self, parked=False):
         self.cfg = {**DEFAULTS, **load_json(CFG_PATH, {})}
         self.events = []
         self.status = "Avvio…"
@@ -94,6 +102,8 @@ class Api:
         self.proc = None
         self.pausing = False
         self.live_wanted = False  # una diretta sta partendo: la coda non deve riprendersi la GPU
+        self.parked = parked  # modello della diretta scaricato perché l'app non si usa: si ricarica con warm()
+        self.last_use = time.time()
         self.job_ev = threading.Event()
         self.transcriber = engine.Transcriber(lambda *a: None, language=self.cfg["language"],
                                               on_status=self._status)
@@ -112,9 +122,15 @@ class Api:
                                         self._on_teams)
         self.teams.start()
         self.teams.set_enabled(bool(self.cfg.get("follow_teams")))
-        if not any(j["status"] == "queued" for j in self.jobs) or not self.neon_ok:
+        if self.parked:
+            self._status("Pronto · modello a riposo, si ricarica quando inizi")
+        elif not any(j["status"] == "queued" for j in self.jobs) or not self.neon_ok:
             threading.Thread(target=self._ensure_model, daemon=True).start()
         self.job_ev.set()
+        self.actions_state = load_json(ACTIONS_PATH, {})
+        self.ask_lock = threading.Lock()
+        self.ask_stop = threading.Event()
+        threading.Thread(target=self._reminder_loop, daemon=True).start()
 
     # ------------------------------------------------------------ modello diretta
     @property
@@ -176,8 +192,16 @@ class Api:
                         self._minutes(retry)
                     self.job_ev.set()
                     continue
+                idle = float(self.cfg.get("idle_unload_min") or 0) * 60
                 if not self.ready:
-                    self._ensure_model()
+                    if not self.parked:
+                        self._ensure_model()
+                elif idle and self.session is None and time.time() - self.last_use > idle:
+                    with self.gpu:
+                        if self.session is None and not self.live_wanted and self.transcriber.model is not None:
+                            self.transcriber.unload()
+                            self.parked = True
+                            self._status("Pronto · modello a riposo, si ricarica quando inizi")
                 continue
             with self.gpu:
                 if self.session or self.live_wanted:
@@ -469,7 +493,18 @@ class Api:
         self.cfg["teams_token"] = tok
         save_json(CFG_PATH, self.cfg)
 
+    def warm(self):
+        """La pagina è in uso (finestra in primo piano, titolo, scheda Diretta) o è iniziata una riunione
+        di Teams: se il modello era a riposo si ricarica (8-11 s), così «Inizia» parte subito."""
+        self.last_use = time.time()
+        if self.parked:
+            self.parked = False
+            self.job_ev.set()
+        return True
+
     def _on_teams(self, muted, in_meeting):
+        if in_meeting:
+            self.warm()
         if self.session and self.cfg.get("follow_teams") and self.session.mic_paused != muted:
             self.toggle_mic(paused=muted)
 
@@ -526,6 +561,8 @@ class Api:
         self.cfg.update({k: v for k, v in cfg.items() if k in DEFAULTS})
         save_json(CFG_PATH, self.cfg)
         self.live_wanted = True
+        self.parked = False
+        self.last_use = time.time()
         try:
             return self._start(cfg)
         finally:
@@ -533,6 +570,8 @@ class Api:
             self.job_ev.set()
 
     def _start(self, cfg):
+        self.ask_stop.set()  # una domanda all'AI in corso cede il passo alla diretta
+        llm.unload(self.cfg.get("minutes_model"), self.cfg.get("ollama_url"))
         if self.proc is not None:
             self._status("Metto in pausa la rifinitura…")
             self._pause_job()
@@ -581,6 +620,7 @@ class Api:
             self.summarizer = None
         d = s.stop()
         self.session = None
+        self.last_use = time.time()
         self._status(f"Pronto ({self.transcriber.device})")
         title = s.cfg.get("title") or "Riunione"
         wav = Path(d) / "registrazione.wav"
@@ -639,6 +679,7 @@ class Api:
                "job": running and {k: running.get(k) for k in ("id", "title", "progress", "expected", "started")}}
         out["teams"] = self.teams.describe() if self.cfg.get("follow_teams") else None
         out["minutes_busy"] = self.minutes_busy
+        out["parked"] = self.parked
         if self.session:
             out["summary"] = self.summary
             out["mic_paused"] = self.session.mic_paused
@@ -672,6 +713,105 @@ class Api:
     def pick_folder(self):
         r = self.window.create_file_dialog(webview.FileDialog.FOLDER)
         return r[0] if r else None
+
+    # ------------------------------------------------------------ API: ricerca, domande, azioni
+    def _done_jobs(self):
+        with self.lock:
+            return [dict(j) for j in self.jobs]
+
+    def search(self, query):
+        return memoria.search(self._done_jobs(), query)
+
+    def ask(self, question, accurate=False):
+        """Domanda sulle riunioni, in un thread: la pagina chiede ask_poll() e vede la risposta crescere.
+        Con la GPU libera il modello della diretta le cede il posto (come per il verbale AI) e si
+        ricarica da solo dopo; con la GPU occupata (diretta, rifinitura, verbale) si usa il modello
+        piccolo sulla CPU, più lento e meno preciso ma senza disturbare."""
+        question = (question or "").strip()
+        if not question:
+            return {"ok": False, "error": "Scrivi una domanda."}
+        url = self.cfg.get("ollama_url")
+        have = llm.models(url)
+        if have is None:
+            return {"ok": False, "error": "Ollama non raggiungibile."}
+        busy = self.session is not None or self.proc is not None or self.minutes_busy is not None or bool(self.relive)
+        # accurata: il modello grande, che non sta nella GPU insieme a Whisper (glielo si toglie per il tempo
+        # della risposta). Veloce: il modello piccolo, che ci sta (~10 s). Con la GPU occupata: piccolo sulla CPU.
+        big = accurate and not busy
+        want = [self.cfg.get("minutes_model")] if big else [self.cfg.get("ask_model"), self.cfg.get("live_model")]
+        model = next((m for m in want + [self.cfg.get("minutes_model")] if m in have), None)
+        big = big or model == self.cfg.get("minutes_model")
+        if not model:
+            return {"ok": False, "error": "Nessun modello per le domande installato in Ollama."}
+        if not self.ask_lock.acquire(blocking=False):
+            return {"ok": False, "error": "Sto già rispondendo a un'altra domanda."}
+        self.ask_stop.clear()
+        st = self.ask_state = {"state": "running", "text": "", "sources": [], "model": model, "cpu": busy,
+                               "question": question, "error": None}
+
+        def run():
+            try:
+                def go():
+                    return memoria.ask(self._done_jobs(), question, model, url, cpu=busy, stop_ev=self.ask_stop,
+                                       on_sources=lambda s: st.__setitem__("sources", s),
+                                       on_delta=lambda t: st.__setitem__("text", st["text"] + t))
+                if busy or not big:
+                    r = go()
+                else:
+                    with self.gpu:
+                        if self.transcriber.model is not None and self.session is None:
+                            self.transcriber.unload()
+                        r = go()
+                    self.job_ev.set()  # il giro della coda ricarica il modello della diretta
+                if r.get("empty"):
+                    st.update(state="error", error="Nelle riunioni non trovo niente che parli di questo.")
+                else:
+                    st.update(state="done", text=r["answer"], sources=r["sources"])
+            except llm.Cancelled:
+                st.update(state="error", error="Interrotta: è partita una diretta.")
+            except Exception as e:  # noqa: BLE001
+                st.update(state="error", error=str(e))
+            finally:
+                self.ask_lock.release()
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True, "model": model, "cpu": busy}
+
+    def ask_poll(self):
+        return getattr(self, "ask_state", None)
+
+    def actions_list(self):
+        acts = memoria.actions(self._done_jobs(), self.actions_state)
+        return {"actions": acts, "me": self.cfg.get("me_name"),
+                "open": sum(1 for a in acts if not a["done"] and a["when"] in ("scaduta", "oggi"))}
+
+    def previous_context(self, project_id="", title="", project_name=""):
+        """Riunioni precedenti dello stesso progetto (o con un titolo simile): cosa si era deciso e cosa resta da fare."""
+        return memoria.previous(self._done_jobs(), self.actions_state, project_id or "", title or "",
+                                project_name=project_name or "")
+
+    def set_action_done(self, key, done):
+        self.actions_state.setdefault(key, {})["done"] = bool(done)
+        self.actions_state[key]["at"] = time.strftime("%Y-%m-%d")
+        save_json(ACTIONS_PATH, self.actions_state)
+        return True
+
+    def _reminder_loop(self):
+        time.sleep(60)  # non all'avvio: prima si carica tutto il resto
+        while True:
+            try:
+                if self.cfg.get("reminders"):
+                    me = self.cfg.get("me_name") if self.cfg.get("reminders_mine") and self.cfg.get("me_name") != "Io" else None
+                    acts = memoria.actions(self._done_jobs(), self.actions_state)
+                    todo, self.actions_state = memoria.due_reminders(acts, self.actions_state, me)
+                    for title, text, _ in todo[:5]:
+                        memoria.notify(title, text)
+                    if len(todo) > 5:
+                        memoria.notify(f"Altri {len(todo) - 5} promemoria", "Li trovi in Sonorus → Azioni.")
+                    if todo:
+                        save_json(ACTIONS_PATH, self.actions_state)
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(1800)
 
     # ------------------------------------------------------------ API: archivio
     def list_jobs(self):
@@ -842,9 +982,10 @@ def bridge(api):
 
 def main():
     import web
-    api = Api()
-    # --nascosto: avviato da Passaporta, si usa dalla sua pagina; la finestra si apre con «Apri in finestra»
+    # --nascosto: avviato da Passaporta, si usa dalla sua pagina; la finestra si apre con «Apri in finestra».
+    # Il modello della diretta parte a riposo: si carica la prima volta che si usa l'app.
     hidden = "--nascosto" in sys.argv
+    api = Api(parked=hidden)
     win = webview.create_window("Sonorus", str(HERE / "static" / "index.html"), js_api=bridge(api),
                                 width=1060, height=780, min_size=(600, 480), on_top=api.cfg.get("on_top", False),
                                 background_color="#0f0d16", hidden=hidden)
@@ -852,6 +993,11 @@ def main():
     web.serve(api, HERE / "static")  # la stessa interfaccia su http://127.0.0.1:8795 (per Passaporta)
 
     def on_closing():
+        # avviato da Passaporta: la X nasconde soltanto, così la pagina in Passaporta continua a funzionare
+        # (e una diretta in corso non si ferma). Per spegnerlo davvero: Gestione attività.
+        if hidden:
+            win.hide()
+            return False
         if api.session:
             api.stop()
         if api.proc is not None:

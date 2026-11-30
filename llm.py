@@ -28,7 +28,8 @@ def models(url=DEFAULT_URL):
         return None
 
 
-def chat(messages, model, url=DEFAULT_URL, options=None, fmt=None, stop_ev=None, on_token=None, keep_alive=None):
+def chat(messages, model, url=DEFAULT_URL, options=None, fmt=None, stop_ev=None, on_token=None, keep_alive=None,
+         on_delta=None):
     """Chiamata in streaming, interrompibile con stop_ev (la diretta ha la precedenza).
     La lettura gira in un thread a parte: un modello sulla CPU può metterci minuti a
     produrre il primo token, e l'interruzione deve essere immediata anche in quel caso."""
@@ -55,6 +56,8 @@ def chat(messages, model, url=DEFAULT_URL, options=None, fmt=None, stop_ev=None,
                         out.append(tok)
                         if on_token:
                             on_token(len(out))
+                        if on_delta:
+                            on_delta(tok)
                     if ev.get("done") or box.get("cancel"):
                         break
         except urllib.error.HTTPError as e:
@@ -243,7 +246,8 @@ def live_summary(prev, new_text, model="qwen2.5:3b", url=DEFAULT_URL, stop_ev=No
     system = LIVE_SYSTEM.replace("{lingua}", lang_rule(language))
     user = f"RIASSUNTO FINORA:\n{prev or '(vuoto)'}\n\nFRASI NUOVE:\n{new_text}"
     out = chat([{"role": "system", "content": system}, {"role": "user", "content": user}], model, url,
-               options={"temperature": 0.2, "num_ctx": 4096, "num_gpu": 0, "num_predict": 300}, stop_ev=stop_ev)
+               options={"temperature": 0.2, "num_ctx": 4096, "num_gpu": 0, "num_predict": 300}, stop_ev=stop_ev,
+               keep_alive=0)  # ~2,5 GB di RAM: tra un riassunto e l'altro (5 min) non serve tenerlo caricato
     return out.strip()
 
 

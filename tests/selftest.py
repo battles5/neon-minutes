@@ -15,6 +15,7 @@ import numpy as np  # noqa: E402
 import engine  # noqa: E402
 import evalkit  # noqa: E402
 import llm  # noqa: E402,F401
+import memoria  # noqa: E402
 import merge  # noqa: E402
 import passaporta  # noqa: E402,F401
 import teams  # noqa: E402,F401
@@ -46,6 +47,31 @@ check(len(r["removed"]) == 1, "merge: frase inventata tolta")
 check(any(c["new"].startswith("ToF") for c in r["changes"]), "merge: correzione dal glossario (top -> ToF)")
 res = evalkit.evaluate(d, d / "registrazione", 0, 10, "Speaker 1: Oggi parliamo del sensore ToF e del biodigestore.", "Anna", ["ToF"])
 check(res["unione fine"]["wer"] == 0 and res["rifinita"]["wer"] > 0, "evalkit: WER (unione fine 0, rifinita > 0)")
+
+# ---- memoria: ricerca, scelta dei tratti per le domande, azioni e promemoria
+from datetime import date  # noqa: E402
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "trascrizione.json").write_text(json.dumps({"paragraphs": [
+        {"start": 10, "speaker": "Anna", "text": "Il dataset sintetico è pronto, duemila immagini."},
+        {"start": 60, "speaker": "Marc", "text": "Per il budget GPU serve l'approvazione di Paolo."}]}), encoding="utf-8")
+    (Path(d) / "verbale_ai.json").write_text(json.dumps({"sintesi": "Avanzamento", "azioni": [
+        {"chi": "Anna", "cosa": "Mandare le immagini", "entro": "2026-12-01"},
+        {"chi": "Marc", "cosa": "Finire le linee guida", "entro": ""}]}), encoding="utf-8")
+    jobs = [{"id": "j1", "title": "Call di prova", "added": 0, "dir": d}]
+    r = memoria.search(jobs, "SINTETICO e")
+    check(r and r[0]["hits"][0]["t"] == 10, "memoria: ricerca senza maiuscole e accenti")
+    top = memoria.rank(memoria.chunks(jobs, size=5), "chi approva il budget della GPU?", k=1)
+    check(top and "budget" in top[0]["text"], "memoria: per le domande sceglie il tratto giusto")
+    acts = memoria.actions(jobs, {}, today=date(2026, 11, 30))
+    check([a["when"] for a in acts] == ["settimana", "senza data"], "memoria: azioni ordinate per scadenza")
+    todo, st = memoria.due_reminders(acts, {}, today=date(2026, 11, 30))
+    again, _ = memoria.due_reminders(acts, st, today=date(2026, 11, 30))
+    check(len(todo) == 2 and not again, "memoria: promemoria (domani + lunedì), una volta sola")
+    jobs[0]["title"] = "ADAPT AI · call di avanzamento"
+    prev = memoria.previous(jobs, {}, title="ADAPT AI demo", today=date(2026, 11, 30))
+    none = memoria.previous(jobs, {}, title="Call di avanzamento", today=date(2026, 11, 30))
+    check(prev and len(prev["actions"]) == 2 and prev["last"]["sintesi"] and none is None,
+          "memoria: dalla volta scorsa (titolo simile, parole generiche escluse)")
 
 seg_out = []
 seg = engine.Segmenter(lambda k, a, t: seg_out.append((k, len(a))), partial_every=1e9)
