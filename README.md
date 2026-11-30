@@ -19,6 +19,11 @@ Sonorus transcribes your meetings **entirely on your own computer**: Windows, ma
 - **Mute that really mutes.** A button or a global **Ctrl+Alt+M** pauses your microphone: nothing is transcribed and the recording holds silence instead. Sonorus can also **follow Teams' own mute** via the new Teams' local third-party app API; enable it in Teams under Settings → Privacy → Manage API.
 - **Projects and glossaries** (optional, via Passaporta, our internal wiki/Gantt app). You pick the project when the meeting starts, and its people, partners and topics become the glossary for Whisper and for the minutes. *Send to Passaporta* turns the minutes into a page and the action items into Gantt tasks. Sending again updates the same page and tasks instead of duplicating them. Everything else works without Passaporta.
 - **Re-transcribe.** Both audio tracks are kept, so a meeting can be re-transcribed faster than real time, for example after you improve the glossary.
+- **Search and questions across all meetings.** Search finds words and people in every transcript and set of minutes and jumps to the exact moment. *Ask the AI* picks the most relevant passages (BM25) and answers with clickable sources: a fast mode (`qwen2.5:3b`, next to Whisper on the GPU, about 10 s) or an accurate one with the minutes model.
+- **Action items with reminders.** The action items from every AI-written set of minutes, by person and due date, to tick off. A system notification arrives the day before and on the due date, and a summary every Monday.
+- **"Last time".** When you pick the project or type the title, the panel next to the live transcript shows the summary, the decisions and the open action items of the previous related meetings.
+- **English, French and German too.** Transcription, AI minutes, live summary and the filters for phrases Whisper invents over silence follow the meeting language.
+- **Light on memory.** The live model is unloaded after 20 idle minutes and reloads (about 10 s) as soon as you use the app again.
 - **Built-in evaluation.** You listen to a few minutes and correct the text, and Sonorus computes **WER and cpWER** for each version: live, refined, stretch-merged and word-merged. Totals across meetings come from `tools/valuta.py --riferimenti`.
 
 ## First numbers
@@ -60,6 +65,7 @@ Without Neon, everything else still works: live transcription, mic pause, AI min
 | `engine.py` | Audio capture, segmenter, transcriber, session, re-transcription from saved tracks |
 | `merge.py` | Merges live and refined transcripts, by stretch and word by word (standard library only) |
 | `llm.py` | Minutes and live summaries via Ollama |
+| `memoria.py` | Search, questions over the archive, action items and reminders (standard library only) |
 | `passaporta.py` | Projects, per-project glossary, sending minutes and tasks |
 | `teams.py` | Follows Teams' mute state (local WebSocket on 127.0.0.1:8124) |
 | `evalkit.py` | WER and cpWER on hand-corrected excerpts |
@@ -80,7 +86,7 @@ Sonorus is MIT-licensed: use it, change it and redistribute it freely. **If you 
   author  = {Baldini, Benedetta},
   title   = {Sonorus: local-first meeting transcription with two-channel live capture and refined minutes},
   year    = {2026},
-  version = {1.2.0},
+  version = {1.3.0},
   url     = {https://github.com/bbaldini/sonorus},
   license = {MIT}
 }

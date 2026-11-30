@@ -15,6 +15,11 @@ Trascrizione delle riunioni **tutta in locale** su Windows, macOS e Linux: diret
 - **Riassunto «Finora» durante la riunione.** Ogni 5 minuti, con un modello piccolo sulla CPU.
 - **Passaporta.** Si sceglie il progetto all'inizio della diretta: il suo glossario (nomi, partner, temi) va a Whisper e al verbale. Con «Manda a Passaporta» il verbale diventa una pagina in *Verbali* e le azioni diventano task nel Gantt. Rimandarlo aggiorna pagina e task, senza doppioni. Passaporta è l'app interna di wiki e Gantt; senza di lei tutto il resto funziona.
 - **Segue il muto di Teams** tramite l'API locale per app di terze parti del nuovo Teams. Va attivata in Teams: Impostazioni → Privacy → Gestisci API.
+- **Cerca e chiedi in tutte le riunioni.** La ricerca trova parole e persone in tutte le trascrizioni e nei verbali e porta al punto esatto. «Chiedi all'AI» sceglie i tratti più pertinenti (BM25) e risponde con le fonti cliccabili: veloce (`qwen2.5:3b`, sulla GPU accanto a Whisper, circa 10 s) o accurata con il modello del verbale.
+- **Azioni con promemoria.** Le azioni di tutti i verbali dell'AI, per persona e scadenza, da spuntare. Notifica di sistema il giorno prima e il giorno della scadenza, e un riepilogo il lunedì.
+- **Dalla volta scorsa.** Quando scegli il progetto o scrivi il titolo, accanto alla diretta compaiono sintesi, decisioni e azioni aperte delle riunioni precedenti collegate.
+- **Anche in inglese, francese e tedesco.** Trascrizione, verbale AI, riassunto e filtri delle frasi inventate seguono la lingua della riunione.
+- **Leggero sulla memoria.** Il modello della diretta si scarica dopo 20 minuti senza uso e si ricarica (circa 10 s) appena torni a usare l'app.
 - **Valutazione.** Si corregge a mano qualche minuto mentre lo si ascolta, e Sonorus calcola **WER e cpWER** di diretta, verbale rifinito, unione per tratti e unione parola per parola. Il totale su più riunioni si ottiene con `tools/valuta.py --riferimenti`.
 - Glossario generale e per progetto, archivio, rinomina degli speaker, export in `.md`, `.json` e `.srt`.
 
@@ -46,6 +51,7 @@ Il verbale con le voci separate richiede [Neon Minutes](https://github.com/battl
 | `engine.py` | Cattura, segmentatore, trascrittore, sessione, ritrascrizione dalle tracce |
 | `merge.py` | Unisce diretta e verbale rifinito, per tratti e parola per parola (solo libreria standard) |
 | `llm.py` | Verbale e riassunti con Ollama |
+| `memoria.py` | Ricerca, domande sull'archivio, azioni e promemoria (solo libreria standard) |
 | `passaporta.py` | Progetti, glossario per progetto, invio del verbale e dei task |
 | `teams.py` | Segue il muto di Teams (WebSocket locale su 127.0.0.1:8124) |
 | `evalkit.py` | WER e cpWER sui tratti corretti a mano |
@@ -64,7 +70,7 @@ Sonorus è rilasciato con licenza MIT: puoi usarlo, modificarlo e ridistribuirlo
   author  = {Baldini, Benedetta},
   title   = {Sonorus: local-first meeting transcription with two-channel live capture and refined minutes},
   year    = {2026},
-  version = {1.2.0},
+  version = {1.3.0},
   url     = {https://github.com/bbaldini/sonorus},
   license = {MIT}
 }

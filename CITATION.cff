@@ -1,4 +1,4 @@
-cff-version: 1.2.0
+cff-version: 1.3.0
 message: "If you use Sonorus, or build on its ideas (recognising the user's voice from the microphone channel; merging live and refined transcripts), in a product, a project or a publication, please cite it as below."
 title: "Sonorus: local-first meeting transcription with two-channel live capture and refined minutes"
 type: software
@@ -6,7 +6,7 @@ authors:
   - family-names: Baldini
     given-names: Benedetta
 version: 1.2.0
-date-released: 2026-11-24
+date-released: 2026-11-30
 license: MIT
 repository-code: "https://github.com/bbaldini/sonorus"
 keywords: [speech recognition, speaker diarization, meeting transcription, whisper, pyannote, local-first]
