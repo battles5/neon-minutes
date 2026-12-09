@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1 — 2026-12-09
+
+- **Recordings without sound are reported** instead of giving an empty transcript. A screen
+  recording made without system audio or microphone (Snipping Tool with the audio buttons off)
+  has a silent audio track: the program now stops after a few seconds and says so, instead of
+  separating voices and transcribing for minutes and then writing empty files. Likewise, when
+  Whisper finds no speech at all the recording is marked as failed, with an explanation.
+- Command line: an error in one recording no longer stops the others; the exit code is 1 if any
+  failed.
+
 ## 1.6.0 — 2026-11-23
 
 - **Audio recordings with names**: for an audio file (a meeting recorded with the phone, for

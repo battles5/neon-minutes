@@ -276,6 +276,31 @@ T = {
         "en": "Voice library updated: {names}", "it": "Libreria voci aggiornata: {names}",
         "es": "Biblioteca de voces actualizada: {names}", "fr": "Bibliothèque de voix mise à jour : {names}",
         "pt": "Biblioteca de vozes atualizada: {names}", "zh": "声纹库已更新：{names}"},
+    "log_silent": {
+        "en": "The recording has no sound ({s} seconds with sound): there is nothing to transcribe. A screen "
+              "recording keeps the audio only if system audio or the microphone was on (Snipping Tool: the "
+              "audio buttons before recording).",
+        "it": "La registrazione non ha suono ({s} secondi con suono): non c'è nulla da trascrivere. Una "
+              "registrazione dello schermo contiene l'audio solo se l'audio di sistema o il microfono erano "
+              "attivi (Strumento di cattura: i pulsanti dell'audio prima di registrare).",
+        "es": "La grabación no tiene sonido ({s} segundos con sonido): no hay nada que transcribir. Una "
+              "grabación de pantalla conserva el audio solo si el audio del sistema o el micrófono estaban "
+              "activos (Recortes: los botones de audio antes de grabar).",
+        "fr": "L'enregistrement n'a pas de son ({s} secondes avec du son) : il n'y a rien à transcrire. Un "
+              "enregistrement d'écran ne garde l'audio que si le son du système ou le micro étaient activés "
+              "(Outil Capture : les boutons audio avant d'enregistrer).",
+        "pt": "A gravação não tem som ({s} segundos com som): não há nada para transcrever. Uma gravação de "
+              "tela só tem áudio se o áudio do sistema ou o microfone estavam ativos (Ferramenta de Captura: "
+              "os botões de áudio antes de gravar).",
+        "zh": "录音没有声音（有声音的时间为 {s} 秒）：没有可转写的内容。屏幕录制只有在开启系统音频或麦克风时才会"
+              "包含声音（截图工具：录制前的音频按钮）。"},
+    "log_no_speech": {
+        "en": "Whisper found no speech in the recording: check that its audio contains the meeting.",
+        "it": "Whisper non ha trovato parlato nella registrazione: controlla che il suo audio contenga la riunione.",
+        "es": "Whisper no encontró habla en la grabación: comprueba que su audio contenga la reunión.",
+        "fr": "Whisper n'a trouvé aucune parole dans l'enregistrement : vérifiez que son audio contient la réunion.",
+        "pt": "O Whisper não encontrou fala na gravação: verifique se o áudio contém a reunião.",
+        "zh": "Whisper 在录音中没有找到语音：请检查音频是否包含会议内容。"},
     "log_lm_download": {
         "en": "Downloading the language model ({gb} GB, first time only)...",
         "it": "Scarico il modello linguistico ({gb} GB, solo la prima volta)...",

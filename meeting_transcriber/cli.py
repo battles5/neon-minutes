@@ -71,7 +71,14 @@ def main(argv=None):
         if not video.exists():
             sys.exit(f"File non trovato: {video}")
     reporter = ConsoleReporter()
+    failed = 0
     for video in args.videos:
         reporter.next = 1
         reporter.log(f"== {video.name}")
-        process(video.resolve(), opts, token, library, out_root=args.out, report=reporter)
+        try:
+            process(video.resolve(), opts, token, library, out_root=args.out, report=reporter)
+        except RuntimeError as exc:  # a problem of the recording, explained in the message
+            reporter.log(f"ERRORE: {exc}")
+            failed += 1
+    if failed:
+        sys.exit(1)

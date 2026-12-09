@@ -20,7 +20,7 @@ import av
 
 from . import content_names, hardware, i18n, lm, naming, titles
 from .asr import build_prompt, is_model_cached, transcribe
-from .audio import load_audio
+from .audio import load_audio, sound_seconds
 from .diarize import available as diarization_available
 from .diarize import diarize, turns_from_video
 from .paths import DATA_DIR, glossary_path
@@ -47,6 +47,8 @@ MODEL_DOWNLOAD_S = 180.0  # first run only: Whisper weights are 1.6-3 GB
 LM_DOWNLOAD_S = 240.0  # first run only: the language model is 4 GB
 # Voices that speak less than this are not worth reading the transcript for.
 CONTENT_MIN_SPEECH_S = 20.0
+# Fewer seconds with sound than this: the recording is silent (screen captured without audio).
+MIN_SOUND_S = 3.0
 TIMINGS_PATH = DATA_DIR / "timings.json"
 _timings_lock = threading.Lock()
 
@@ -330,10 +332,18 @@ def process(
         if audio is None:
             log(tr("log_decoding"))
             t = time.time()
-            audio = load_audio(video)
+            try:
+                audio = load_audio(video)
+            except IndexError:  # no audio stream at all
+                raise RuntimeError(tr("log_silent", s="0")) from None
+            if sound_seconds(audio) < MIN_SOUND_S:
+                raise RuntimeError(tr("log_silent", s=f"{sound_seconds(audio):.0f}"))
             _record_rate(opts.device, "audio", time.time() - t, duration)
             progress.update("audio", 1.0)
         return audio
+
+    if "audio" in progress.stages:
+        get_audio()  # first: a silent recording stops here, before minutes of video scanning
 
     # The video scan is CPU-only: run it while the GPU does the diarization.
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -413,6 +423,8 @@ def process(
         fresh.add("asr")
     else:
         asr = _read_json(paths["asr"])
+    if not asr["segments"]:
+        raise RuntimeError(tr("log_no_speech"))
 
     turns = diarization["turns"]
     saved = speakers_path.exists() and not ("names" in redo or fresh & {"diarization"})
