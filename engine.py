@@ -256,6 +256,7 @@ class Capture(threading.Thread):
         self.stop_ev = threading.Event()
         self.error = None
         self.muted = False  # in pausa: nel wav va silenzio e niente arriva al trascrittore
+        self.paused = False  # pausa di tutta la registrazione (entrambe le sorgenti)
 
     def run(self):
         if not WIN:
@@ -304,14 +305,15 @@ class Capture(threading.Thread):
                         y = np.concatenate([np.zeros(missing, np.float32), y])
                 if len(y):
                     written += len(y)
-                    if self.muted:
+                    off = self.muted or self.paused
+                    if off:
                         y = np.zeros_like(y)
                         if self.seg.speaking:
                             self.seg.flush()
                         self.seg.level = -90.0
                     if wav:
                         wav.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes())
-                    if not self.muted:
+                    if not off:
                         self.seg.feed(y, now)
             stream.stop_stream()
             stream.close()
@@ -357,14 +359,15 @@ def _capture_soundcard(self):
                         y = np.concatenate([np.zeros(missing, np.float32), y])
                 if len(y):
                     written += len(y)
-                    if self.muted:
+                    off = self.muted or self.paused
+                    if off:
                         y = np.zeros_like(y)
                         if self.seg.speaking:
                             self.seg.flush()
                         self.seg.level = -90.0
                     if wav:
                         wav.writeframes((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes())
-                    if not self.muted:
+                    if not off:
                         self.seg.feed(y, now)
     except Exception as e:  # noqa: BLE001
         self.error = f"{type(e).__name__}: {e}"
@@ -517,6 +520,7 @@ class Session:
         self.started = None
         self.t0 = None
         self.mute_spans = []  # [inizio, fine] in secondi dei tratti col microfono in pausa
+        self.pause_spans = []  # [inizio, fine] dei tratti con tutta la registrazione in pausa
 
     def start(self, transcriber):
         self.transcriber = transcriber
@@ -566,6 +570,21 @@ class Session:
             self.mute_spans[-1][1] = now
         return self.mic_paused
 
+    def set_paused(self, paused):
+        """Pausa di tutto: né il tuo microfono né l'audio del PC vengono trascritti (nel wav va silenzio)."""
+        now = round(time.monotonic() - self.t0, 2)
+        for c in self.caps:
+            c.paused = bool(paused)
+        if paused and not (self.pause_spans and self.pause_spans[-1][1] is None):
+            self.pause_spans.append([now, None])
+        elif not paused and self.pause_spans and self.pause_spans[-1][1] is None:
+            self.pause_spans[-1][1] = now
+        return self.paused
+
+    @property
+    def paused(self):
+        return any(c.paused for c in self.caps)
+
     @property
     def mic_paused(self):
         return any(c.muted for c in self.caps if c.key == "me")
@@ -586,23 +605,31 @@ class Session:
                     f.write(f"**[{ev['ts']}] {ev['name']}:** {text}\n\n")
         self.on_event(ev)
 
-    def stop(self):
+    def stop(self, save=True):
         for c in self.caps:
             c.stop_ev.set()
         for c in self.caps:
             c.join(timeout=5)
+        if not save:  # cestinata: niente da salvare, le frasi ancora in coda non servono
+            self.on_event = lambda ev: None
+            self.transcriber.finals.clear()
+            self.transcriber.partials.clear()
         self.transcriber.drain()
-        if self.mute_spans and self.mute_spans[-1][1] is None:
-            self.mute_spans[-1][1] = round(time.monotonic() - self.t0, 2)
-        self._write_extras()
+        end = round(time.monotonic() - self.t0, 2)
+        for spans in (self.mute_spans, self.pause_spans):
+            if spans and spans[-1][1] is None:
+                spans[-1][1] = end
+        if save:
+            self._write_extras()
         return str(self.out_dir)
 
     def _write_extras(self):
-        write_live(self.out_dir, self.cfg.get("title") or "", self.started, self.names, self.lines, self.mute_spans)
+        write_live(self.out_dir, self.cfg.get("title") or "", self.started, self.names, self.lines, self.mute_spans,
+                   self.pause_spans)
         mix_tracks(self.out_dir)
 
 
-def write_live(out_dir, title, started, names, lines, mute_spans=()):
+def write_live(out_dir, title, started, names, lines, mute_spans=(), pause_spans=()):
     """diretta.md / .json / .srt in ordine cronologico (le due sorgenti arrivano sfasate)."""
     out_dir = Path(out_dir)
     lines = sorted(lines, key=lambda e: e["t"])
@@ -611,11 +638,14 @@ def write_live(out_dir, title, started, names, lines, mute_spans=()):
         if mute_spans:
             f.write("> Microfono in pausa: " + ", ".join(f"{fmt_ts(a)}–{fmt_ts(b or a)}" for a, b in mute_spans)
                     + " (in quei tratti la tua voce non è stata né registrata né trascritta).\n\n")
+        if pause_spans:
+            f.write("> Registrazione in pausa: " + ", ".join(f"{fmt_ts(a)}–{fmt_ts(b or a)}" for a, b in pause_spans)
+                    + " (in quei tratti non è stato registrato né trascritto nulla).\n\n")
         for e in lines:
             f.write(f"**[{e['ts']}] {e['name']}:** {e['text']}\n\n")
     with open(out_dir / "diretta.json", "w", encoding="utf-8") as f:
         json.dump({"title": title, "started": started.isoformat(timespec="seconds"), "names": names,
-                   "mute_spans": list(mute_spans), "lines": lines}, f, ensure_ascii=False, indent=1)
+                   "mute_spans": list(mute_spans), "pause_spans": list(pause_spans), "lines": lines}, f, ensure_ascii=False, indent=1)
     with open(out_dir / "diretta.srt", "w", encoding="utf-8") as f:
         for i, e in enumerate(lines, 1):
             f.write(f"{i}\n{fmt_ts(e['t'], True)} --> {fmt_ts(e['t'] + e['dur'], True)}\n"
@@ -718,7 +748,8 @@ def retranscribe(out_dir, transcriber, names=None, pause=0.7, echo_guard=True, o
         transcriber.context.clear()
         transcriber.context.extend(saved_ctx)
     started = datetime.fromisoformat(old["started"]) if old.get("started") else datetime.now()
-    write_live(out_dir, old.get("title", ""), started, names, lines, old.get("mute_spans", []))
+    write_live(out_dir, old.get("title", ""), started, names, lines, old.get("mute_spans", []),
+               old.get("pause_spans", []))
     return len(lines)
 
 

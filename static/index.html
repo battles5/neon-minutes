@@ -102,8 +102,11 @@ button.primary{background:var(--gold);color:#1c1606;border:none;font-weight:600}
 .toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:1}
 .err{color:var(--red)}
-#mic{display:none}
-#mic.show{display:inline-block}
+#mic,#hold,#trash{display:none}
+#mic.show,#hold.show,#trash.show{display:inline-block}
+#hold.off{background:color-mix(in srgb,var(--red) 18%,var(--panel2));border-color:var(--red);color:var(--red);font-weight:600}
+#trash.armed{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.sysline.hold b{color:var(--red)}
 #mic.off{background:color-mix(in srgb,var(--me) 22%,var(--panel2));border-color:var(--me);color:var(--me);font-weight:600}
 .meter.paused span{color:var(--me);text-decoration:line-through}
 .sysline{text-align:center;color:var(--muted);font-size:12.5px;margin:4px 0 14px}
@@ -200,7 +203,9 @@ mark{background:color-mix(in srgb,var(--gold) 35%,transparent);color:inherit;bor
       <option value="auto">Rileva lingua</option>
     </select>
     <span id="timer"></span>
-    <button id="mic" title="Ctrl+Alt+M da qualsiasi finestra, anche da Teams">🎙️ Microfono attivo</button>
+    <button id="mic" title="Solo la tua voce: l'audio del PC (gli altri) continua a essere trascritto. Ctrl+Alt+M da qualsiasi finestra, anche da Teams">🎙️ Mia voce attiva</button>
+    <button id="hold" title="Ferma tutto (tu e gli altri) finché non riprendi; la riunione resta una sola">⏸ Pausa</button>
+    <button id="trash" title="Ferma e butta via questa registrazione: niente file, niente verbale">🗑 Cestina</button>
     <button id="go" class="primary" disabled><span class="dot"></span>Inizia ad ascoltare</button>
   </div>
   <div class="livewrap">
@@ -210,7 +215,8 @@ mark{background:color-mix(in srgb,var(--gold) 35%,transparent);color:inherit;bor
       Sonorus sente <b style="color:var(--oth)">l'audio del PC</b> (gli altri) e <b style="color:var(--me)">il tuo microfono</b> (tu).<br>
       A fine riunione prepara da solo il <b>verbale con le voci separate</b>: lo trovi in Archivio.<br>
       Tutto resta sul tuo computer. Con le cuffie la separazione è migliore.<br>
-      Quando ti metti in muto su Teams premi anche <b>Ctrl+Alt+M</b> (o attiva «Segui il muto di Teams»): Sonorus smette di sentirti.
+      Quando ti metti in muto su Teams premi anche <b>Ctrl+Alt+M</b> (o attiva «Segui il muto di Teams»): Sonorus smette di sentire <i>te</i>, gli altri continuano.<br>
+      <b>⏸ Pausa</b> ferma tutto finché non riprendi; <b>🗑 Cestina</b> butta via la registrazione.
     </div>
   </main>
   <aside id="sumbox"><div id="prevbox"></div><h3>Finora</h3><div class="when" id="sumwhen">Il riassunto arriva dopo qualche minuto di riunione.</div>
@@ -382,7 +388,12 @@ function handle(ev){
   }
   if (ev.kind === 'mute'){
     const d = document.createElement('div'); d.className = 'sysline';
-    d.innerHTML = ev.paused ? `${ev.ts} · <b>microfono in pausa</b>: la tua voce non viene registrata` : `${ev.ts} · microfono di nuovo attivo`;
+    d.innerHTML = ev.paused ? `${ev.ts} · <b>la tua voce è in pausa</b>: gli altri continuano a essere trascritti` : `${ev.ts} · la tua voce è di nuovo attiva`;
+    out.append(d); if (stick) out.scrollTop = out.scrollHeight; return;
+  }
+  if (ev.kind === 'pause'){
+    const d = document.createElement('div'); d.className = 'sysline hold';
+    d.innerHTML = ev.paused ? `${ev.ts} · <b>registrazione in pausa</b>: non si registra né si trascrive nulla` : `${ev.ts} · registrazione ripresa`;
     out.append(d); if (stick) out.scrollTop = out.scrollHeight; return;
   }
   if (ev.kind === 'partial'){
@@ -408,11 +419,17 @@ async function tick(){
     else { meter('mMe', -90); meter('mOth', -90); }
     $('lag').textContent = r.lag > 1 ? `in coda: ${r.lag} frasi` : '';
     if (r.errors && r.errors.length) $('lag').innerHTML = `<span class="err">${esc(r.errors.join(' · '))}</span>`;
+    if (r.running !== running && !busy) syncRunning(r);  // diretta avviata/fermata dall'altra vista (finestra o Passaporta)
+    if (running && r.elapsed != null) t0 = Date.now() - r.elapsed*1000;
     if (running) $('timer').textContent = fmt((Date.now()-t0)/1000);
-    $('mic').classList.toggle('show', running);
+    ['mic','hold','trash'].forEach(id => $(id).classList.toggle('show', running));
+    const hp = !!(running && r.paused);
+    $('hold').classList.toggle('off', hp);
+    $('hold').textContent = hp ? '▶ Riprendi' : '⏸ Pausa';
+    $('mic').disabled = hp;
     const mp = !!(running && r.mic_paused);
     $('mic').classList.toggle('off', mp);
-    $('mic').textContent = mp ? '🔇 Microfono in pausa' : '🎙️ Microfono attivo';
+    $('mic').textContent = mp ? '🔇 Mia voce in pausa' : '🎙️ Mia voce attiva';
     document.querySelector('.meter.me').classList.toggle('paused', mp);
     if (r.teams !== undefined) $('teamsSt').textContent = r.teams || '';
     const n = (r.job ? 1 : 0) + r.queued;
@@ -452,6 +469,35 @@ function readSettings(){
 }
 function applyLabels(){ $('lblMe').textContent = $('meName').value || 'Io'; $('lblOth').textContent = $('othName').value || 'Altri'; }
 
+let busy = false, trashTimer = null;
+function setRunningUI(on){
+  running = on;
+  $('go').classList.toggle('rec', on);
+  $('go').innerHTML = '<span class="dot"></span>' + (on ? 'Ferma e salva' : 'Inizia ad ascoltare');
+  $('go').disabled = false;
+  $('title').disabled = on; $('lang').disabled = on; $('proj').disabled = on;
+  if (!on){ $('timer').textContent = ''; disarmTrash(); }
+}
+function syncRunning(r){
+  if (r.running){
+    out.innerHTML = ''; since = 0; Object.keys(partials).forEach(k => delete partials[k]);  // rilegge la diretta dall'inizio
+    if (r.title != null) $('title').value = r.title;
+  }
+  setRunningUI(!!r.running);
+}
+function disarmTrash(){ clearTimeout(trashTimer); $('trash').classList.remove('armed'); $('trash').textContent = '🗑 Cestina'; }
+async function trash(){
+  if (!$('trash').classList.contains('armed')){
+    $('trash').classList.add('armed'); $('trash').textContent = '🗑 Sicura? Clicca ancora';
+    trashTimer = setTimeout(disarmTrash, 4000); return;
+  }
+  disarmTrash(); busy = true;
+  $('go').disabled = true; $('go').textContent = 'Cestino…';
+  const r = await api.discard();
+  busy = false; setRunningUI(false);
+  out.innerHTML = ''; since = 0; Object.keys(partials).forEach(k => delete partials[k]);
+  toast(r.ok ? 'Registrazione cestinata' : r.error);
+}
 async function start(){
   const s = readSettings();
   const pj = projects.find(p => p.id === $('proj').value);
@@ -459,7 +505,8 @@ async function start(){
     output_index: devVal($('outDev').value), mic_index: devVal($('micDev').value)};
   if (c.output_index === null && c.mic_index === null) return toast('Scegli almeno una sorgente nelle Impostazioni');
   $('go').disabled = true; $('go').textContent = 'Preparo…';
-  const r = await api.start(c);
+  busy = true;
+  const r = await api.start(c).finally(() => { busy = false; });
   $('go').disabled = false;
   if (!r.ok){ $('go').innerHTML = '<span class="dot"></span>Inizia ad ascoltare'; return toast(r.error); }
   out.innerHTML = ''; since = 0; Object.keys(partials).forEach(k => delete partials[k]);
@@ -471,10 +518,10 @@ async function start(){
 }
 async function stop(){
   $('go').disabled = true; $('go').textContent = 'Salvo…';
-  const r = await api.stop();
-  running = false; lastDir = r.dir || lastDir;
-  $('go').classList.remove('rec'); $('go').innerHTML = '<span class="dot"></span>Inizia ad ascoltare'; $('go').disabled = false;
-  $('title').disabled = false; $('lang').disabled = false; $('timer').textContent = ''; $('proj').disabled = false;
+  busy = true;
+  const r = await api.stop().finally(() => { busy = false; });
+  lastDir = r.dir || lastDir;
+  setRunningUI(false);
   toast($('autoRefine').checked && $('saveAudio').checked && neon ? 'Salvata. Il verbale rifinito si prepara in Archivio.' : 'Trascrizione salvata');
   if (r.job) selJob = r.job;
 }
@@ -829,6 +876,8 @@ window.addEventListener('pywebviewready', async () => {
 });
 $('go').onclick = () => running ? stop() : start();
 $('mic').onclick = () => api.toggle_mic();
+$('hold').onclick = () => api.pause();
+$('trash').onclick = trash;
 $('settings').onclick = () => $('drawer').classList.add('open');
 const closeDrawer = async () => { if (!$('drawer').classList.contains('open')) return;
   $('drawer').classList.remove('open'); applyLabels(); cfg = await api.save_settings(readSettings());

@@ -28,7 +28,9 @@ document.addEventListener('DOMContentLoaded', () => window.dispatchEvent(new Eve
 
 
 def serve(api, static_dir: Path, port: int = PORT):
-    page = (static_dir / "index.html").read_text(encoding="utf-8").replace("<script>", SHIM + "<script>", 1).encode()
+    def page():
+        # riletta a ogni richiesta: dentro Passaporta si vede sempre l'interfaccia aggiornata
+        return (static_dir / "index.html").read_text(encoding="utf-8").replace("<script>", SHIM + "<script>", 1).encode()
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -50,7 +52,7 @@ def serve(api, static_dir: Path, port: int = PORT):
             if not self._host_ok():
                 return self._send(403, b'{"error":"host"}')
             if self.path.split("?")[0] in ("/", "/index.html"):
-                return self._send(200, page, "text/html; charset=utf-8")
+                return self._send(200, page(), "text/html; charset=utf-8")
             if self.path == "/salute":
                 return self._send(200, b'{"ok":true,"app":"sonorus"}')
             self._send(404, b'{"error":"non trovato"}')

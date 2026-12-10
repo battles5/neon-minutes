@@ -5,6 +5,7 @@ nomi dal video di Teams e dalla libreria voci) usano il motore di Neon Minutes,
 installato a parte e guidato da neon_worker.py in un processo separato.
 La GPU ha 4 GB: le due cose non girano insieme, la diretta ha la precedenza."""
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -587,6 +588,17 @@ class Api:
         self.session_glossary = self._glossary(pid)
         tr.prompt = self._whisper_prompt(self.session_glossary)
         tr.context.clear()
+        # gli indici dei dispositivi cambiano quando colleghi o stacchi cuffie: si ritrovano per nome
+        try:
+            devs = engine.list_devices(refresh=True)
+            for key, kind, nk in (("output_index", "outputs", "output_name"), ("mic_index", "mics", "mic_name")):
+                name = cfg.get(nk) or self.cfg.get(nk)
+                if cfg.get(key) is not None and name:
+                    hit = next((d for d in devs[kind] if d["name"] == name), None)
+                    if hit:
+                        cfg[key] = hit["index"]
+        except Exception:  # noqa: BLE001
+            pass
         with self.lock:
             self.events = []
         self.summary = None
@@ -632,6 +644,50 @@ class Api:
                             else "live")
         self.job_ev.set()
         return {"ok": True, "dir": d, "job": job["id"]}
+
+    def pause(self, paused=None):
+        """Mette in pausa (o riprende) tutta la registrazione: né il tuo microfono né l'audio del PC
+        vengono trascritti finché non riprendi. Nel wav va silenzio, così i tempi restano allineati."""
+        s = self.session
+        if not s:
+            return None
+        want = (not s.paused) if paused is None else bool(paused)
+        s.set_paused(want)
+        self._event({"src": "sys", "kind": "pause", "paused": want,
+                     "ts": engine.fmt_ts(time.monotonic() - s.t0), "t": time.monotonic() - s.t0})
+        return want
+
+    def discard(self):
+        """Ferma la diretta e la butta via: niente cartella, niente verbale, niente in Archivio."""
+        if not self.session:
+            return {"ok": True}
+        s = self.session
+        self._status("Cestino la registrazione…")
+        if self.summarizer:
+            self.summarizer.stop_ev.set()
+            self.summarizer = None
+        d = s.stop(save=False)
+        self.session = None
+        self.summary = None
+        self.last_use = time.time()
+        if self.last_dir == d:
+            self.last_dir = None
+        base = Path(self.cfg.get("out_dir") or (Path.home() / "Documents" / "Sonorus")).resolve()
+        target = Path(d).resolve()
+        err = None
+        if target.parent == base and target.is_dir():  # solo la cartella di questa sessione
+            for _ in range(20):  # i wav possono restare aperti un attimo
+                try:
+                    shutil.rmtree(target)
+                    break
+                except OSError as e:  # noqa: PERF203
+                    err = e
+                    time.sleep(0.25)
+            else:
+                self._status(f"Pronto ({self.transcriber.device})")
+                return {"ok": False, "error": f"Non riesco a cancellare {target}: {err}"}
+        self._status(f"Pronto ({self.transcriber.device})")
+        return {"ok": True}
 
     def toggle_mic(self, paused=None):
         """Mette in pausa (o riattiva) il tuo microfono nella diretta: niente audio
@@ -683,6 +739,9 @@ class Api:
         if self.session:
             out["summary"] = self.summary
             out["mic_paused"] = self.session.mic_paused
+            out["paused"] = self.session.paused
+            out["elapsed"] = round(time.monotonic() - self.session.t0, 1)
+            out["title"] = self.session.cfg.get("title") or ""
             out["levels"] = self.session.levels()
             out["errors"] = self.session.errors()
             out["lag"] = len(self.transcriber.finals)
